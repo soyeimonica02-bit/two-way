@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en" class="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Two-Way | AI-Powered Family Communication</title>
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Quicksand:wght@500;600;700&display=swap" rel="stylesheet">
+    <!-- Material Symbols -->
+    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet">
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+    <script id="tailwind-config">
+      tailwind.config = {
+        darkMode: "class",
+        theme: {
+          extend: {
+            "colors": {
+              "on-primary": "#ffffff",
+              "inverse-primary": "#bac9d3",
+              "error": "#ba1a1a",
+              "primary": "#526069",
+              "on-surface": "#1a1c1c",
+              "tertiary-fixed": "#d9e6da",
+              "on-error": "#ffffff",
+              "tertiary-container": "#e6f3e7",
+              "surface-dim": "#dadada",
+              "surface-container-highest": "#e2e2e2",
+              "on-primary-container": "#606f78",
+              "surface-container-high": "#e8e8e8",
+              "on-primary-fixed-variant": "#3b4951",
+              "surface": "#f9f9f9",
+              "primary-fixed-dim": "#bac9d3",
+              "primary-fixed": "#d6e5ef",
+              "on-error-container": "#93000a",
+              "outline-variant": "#c3c7cb",
+              "background": "#f9f9f9",
+              "secondary-fixed": "#ecdeee",
+              "on-secondary-fixed-variant": "#4d4450",
+              "secondary-container": "#ecdeee",
+              "inverse-surface": "#2f3131",
+              "surface-container": "#eeeeee",
+              "surface-variant": "#e2e2e2",
+              "tertiary": "#556158",
+              "on-tertiary": "#ffffff",
+              "surface-bright": "#f9f9f9",
+              "on-secondary": "#ffffff",
+              "surface-tint": "#526069",
+              "on-surface-variant": "#43474a",
+              "inverse-on-surface": "#f0f1f1",
+              "on-tertiary-fixed-variant": "#3e4a41",
+              "on-background": "#1a1c1c",
+              "surface-container-lowest": "#ffffff",
+              "on-tertiary-container": "#636f66",
+              "on-secondary-fixed": "#201924",
+              "on-secondary-container": "#6b616e",
+              "primary-container": "#e3f2fd",
+              "surface-container-low": "#f3f3f4",
+              "secondary": "#655b68",
+              "tertiary-fixed-dim": "#bdcabe",
+              "secondary-fixed-dim": "#cfc2d2",
+              "error-container": "#ffdad6",
+              "on-tertiary-fixed": "#131e17",
+              "outline": "#73787b",
+              "on-primary-fixed": "#0f1d25"
+            },
+            "borderRadius": {
+              "DEFAULT": "1rem",
+              "lg": "2rem",
+              "xl": "3rem",
+              "full": "9999px"
+            },
+            "spacing": {
+              "base": "8px",
+              "touch-target": "48px",
+              "container-padding": "24px",
+              "element-gap": "16px",
+              "section-gap": "32px"
+            },
+            "fontFamily": {
+              "headline-lg-mobile": ["Quicksand", "sans-serif"],
+              "body-md": ["Inter", "sans-serif"],
+              "headline-lg": ["Quicksand", "sans-serif"],
+              "headline-md": ["Quicksand", "sans-serif"],
+              "label-md": ["Inter", "sans-serif"],
+              "body-lg": ["Inter", "sans-serif"]
+            },
+            "fontSize": {
+              "headline-lg-mobile": ["24px", {"lineHeight": "32px", "fontWeight": "600"}],
+              "body-md": ["15px", {"lineHeight": "22px", "fontWeight": "400"}],
+              "headline-lg": ["28px", {"lineHeight": "36px", "letterSpacing": "-0.02em", "fontWeight": "600"}],
+              "headline-md": ["22px", {"lineHeight": "28px", "fontWeight": "600"}],
+              "label-md": ["13px", {"lineHeight": "18px", "letterSpacing": "0.01em", "fontWeight": "500"}],
+              "body-lg": ["17px", {"lineHeight": "26px", "fontWeight": "400"}]
+            }
+          },
+        },
+      }
+    </script>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body class="bg-[#eef4ff] min-h-screen flex items-center justify-center p-0 md:p-6 overflow-hidden md:overflow-auto">
+
+    <!-- Mobile App Container Frame -->
+    <div id="phone-container" class="relative w-full max-w-md h-screen md:h-[840px] bg-background text-on-surface shadow-2xl rounded-none md:rounded-3xl overflow-hidden flex flex-col border border-gray-200/30">
+        
+        <!-- Background Shader -->
+        <div id="shader-background-container" class="absolute inset-0 z-0 pointer-events-none opacity-60">
+            <canvas id="shader-canvas" class="w-full h-full block"></canvas>
+        </div>
+
+        <!-- Overlay to ensure text readability against dynamic shader -->
+        <div class="absolute inset-0 z-[1] pointer-events-none bg-gradient-to-b from-background/20 via-transparent to-background/20"></div>
+
+        <!-- App Screens Container -->
+        <main id="screen-container" class="flex-grow overflow-y-auto overflow-x-hidden relative z-10 pb-16">
+            <!-- Screen views will render here dynamically -->
+        </main>
+
+        <!-- Bottom Navigation Bar (Hidden by default, shown on app screens) -->
+        <nav id="bottom-nav" class="absolute bottom-0 inset-x-0 h-16 bg-white/70 dark:bg-[#1a1c1c]/70 backdrop-blur-lg border-t border-[#eeeeee]/50 dark:border-white/10 flex items-center justify-around z-20 transform translate-y-full transition-transform duration-300">
+            <button data-route="home" class="nav-item flex flex-col items-center justify-center w-12 h-12 text-primary dark:text-[#bac9d3] hover:opacity-85 active:scale-95 transition-all">
+                <span class="material-symbols-outlined text-[24px]">home</span>
+                <span class="text-[10px] font-medium mt-0.5 font-label-md">Home</span>
+            </button>
+            <button data-route="history" class="nav-item flex flex-col items-center justify-center w-12 h-12 text-outline dark:text-outline-variant hover:opacity-85 active:scale-95 transition-all">
+                <span class="material-symbols-outlined text-[24px]">history</span>
+                <span class="text-[10px] font-medium mt-0.5 font-label-md">History</span>
+            </button>
+            <button data-route="learn" class="nav-item flex flex-col items-center justify-center w-12 h-12 text-outline dark:text-outline-variant hover:opacity-85 active:scale-95 transition-all">
+                <span class="material-symbols-outlined text-[24px]">menu_book</span>
+                <span class="text-[10px] font-medium mt-0.5 font-label-md">Learn</span>
+            </button>
+            <button data-route="profile" class="nav-item flex flex-col items-center justify-center w-12 h-12 text-outline dark:text-outline-variant hover:opacity-85 active:scale-95 transition-all">
+                <span class="material-symbols-outlined text-[24px]">person</span>
+                <span class="text-[10px] font-medium mt-0.5 font-label-md">Profile</span>
+            </button>
+        </nav>
+
+        <!-- Dynamic Modal/Alert Container -->
+        <div id="modal-container" class="absolute inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm opacity-0 pointer-events-none transition-opacity duration-300">
+            <div id="modal-content" class="w-[85%] bg-white dark:bg-[#1e1e1e] p-6 rounded-lg shadow-xl max-w-sm transform scale-90 transition-transform duration-300">
+                <!-- Modal content will be inserted here -->
+            </div>
+        </div>
+
+        <!-- Global Toast Notification -->
+        <div id="toast" class="absolute top-4 left-1/2 transform -translate-x-1/2 z-50 bg-[#2f3131] text-white py-2.5 px-5 rounded-full font-body-md text-[13px] shadow-lg opacity-0 pointer-events-none transition-all duration-300 translate-y-[-10px] flex items-center gap-2">
+            <span id="toast-icon" class="material-symbols-outlined text-[16px]">info</span>
+            <span id="toast-text">Toast Message</span>
+        </div>
+
+    </div>
+
+    <!-- Main JavaScript Logic -->
+    <script src="script.js"></script>
+</body>
+</html>

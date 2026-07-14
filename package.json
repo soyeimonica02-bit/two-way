@@ -1,0 +1,14 @@
+{
+  "name": "two-way",
+  "version": "2.0.0",
+  "description": "Two-Way: AI-powered communication app for teens and parents",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "dotenv": "^17.4.2"
+  }
+}

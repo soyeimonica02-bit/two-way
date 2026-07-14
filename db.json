@@ -1,0 +1,20 @@
+{
+  "users": {},
+  "connections": [],
+  "history": {},
+  "verificationCodes": {
+    "soyeifannyann@gmail.com": {
+      "code": "159016",
+      "type": "signup",
+      "expires": 1783840172784,
+      "tempUser": {
+        "name": "fanny-ann",
+        "email": "soyeifannyann@gmail.com",
+        "password": "Dsoyei3984",
+        "role": "parent",
+        "age": 15
+      }
+    }
+  },
+  "sessions": {}
+}
