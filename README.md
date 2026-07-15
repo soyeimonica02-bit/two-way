@@ -12,6 +12,7 @@ A small Node-based demo that serves a mobile-style single page app for family co
 
 - `PORT` (optional): HTTP port for the Node server. Defaults to `3000`.
 - `GEMINI_API_KEY` (optional for local demo, recommended for deployment): Enables live Gemini responses for `/api/ai`. If omitted, the server returns deterministic demo responses so the UI remains functional.
+- `ENABLE_MONETIZATION` (optional, default disabled): Leave unset for current deployments so every account can access every feature. Set to `true` only when paid tiers are intentionally re-enabled.
 
 ## Browser permissions and manual configuration
 

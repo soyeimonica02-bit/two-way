@@ -6,6 +6,9 @@ require('dotenv').config();
 
 const port = process.env.PORT || 3000;
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
+// Paid tiers are disabled until monetization launches. Subscription fields remain in db.json
+// so plan logic can be re-enabled later by setting ENABLE_MONETIZATION=true.
+const MONETIZATION_ENABLED = process.env.ENABLE_MONETIZATION === 'true';
 
 // ==========================================
 // FILE-BASED DATABASE (db.json)
@@ -338,6 +341,10 @@ const server = http.createServer(async (req, res) => {
       if (Object.prototype.hasOwnProperty.call(updates, key)) safeUpdates[key] = updates[key];
     });
 
+    if (!MONETIZATION_ENABLED) {
+      delete safeUpdates.subscription;
+    }
+
     db.users[email] = { ...db.users[email], ...safeUpdates };
     writeDb(db);
 
@@ -369,11 +376,13 @@ const server = http.createServer(async (req, res) => {
       return jsonResponse(400, { error: 'You cannot connect to yourself.' });
     }
 
-    // Limit check on connection
-    const currentConns = db.connections.filter(c => (c.from === email || c.to === email) && c.status === 'accepted');
-    const limit = user.subscription === 'free' ? 2 : (user.subscription === 'premium' ? 10 : 9999);
-    if (currentConns.length >= limit) {
-      return jsonResponse(400, { error: `Connection limit reached (${limit}). Upgrade your subscription tier to add more.` });
+    // Connection limits are disabled until monetization is re-enabled.
+    if (MONETIZATION_ENABLED) {
+      const currentConns = db.connections.filter(c => (c.from === email || c.to === email) && c.status === 'accepted');
+      const limit = user.subscription === 'free' ? 2 : (user.subscription === 'premium' ? 10 : 9999);
+      if (currentConns.length >= limit) {
+        return jsonResponse(400, { error: `Connection limit reached (${limit}). Upgrade your subscription tier to add more.` });
+      }
     }
 
     // Check existing
@@ -468,10 +477,9 @@ const server = http.createServer(async (req, res) => {
       db.history[userId] = [];
     }
 
-    // Limit check on 30-day history for free tier
+    // History retention limits are disabled until monetization is re-enabled.
     const user = db.users[email];
-    if (user.subscription === 'free') {
-      // Filter out histories older than 30 days
+    if (MONETIZATION_ENABLED && user.subscription === 'free') {
       const thirtyDaysAgo = Date.now() - 30 * 24 * 3600 * 1000;
       db.history[userId] = db.history[userId].filter(h => h.timestamp > thirtyDaysAgo);
     }
@@ -491,7 +499,7 @@ const server = http.createServer(async (req, res) => {
     const userId = user.id;
     let list = db.history[userId] || [];
 
-    if (user.subscription === 'free') {
+    if (MONETIZATION_ENABLED && user.subscription === 'free') {
       const thirtyDaysAgo = Date.now() - 30 * 24 * 3600 * 1000;
       list = list.filter(h => h.timestamp > thirtyDaysAgo);
     }
@@ -515,10 +523,12 @@ const server = http.createServer(async (req, res) => {
     // Context Injection for Memories
     let fullSystemInstruction = systemInstruction || '';
     if (user) {
-      // Subscription limitations
-      const currentMessagesCount = (db.history[user.id] || []).filter(h => h.type === 'coach').length;
-      if (user.subscription === 'free' && currentMessagesCount > 25) {
-        return jsonResponse(403, { error: 'Daily free AI limit reached. Upgrade to Premium for unlimited conversations.' });
+      // AI usage limits are disabled until monetization is re-enabled.
+      if (MONETIZATION_ENABLED) {
+        const currentMessagesCount = (db.history[user.id] || []).filter(h => h.type === 'coach').length;
+        if (user.subscription === 'free' && currentMessagesCount > 25) {
+          return jsonResponse(403, { error: 'Daily free AI limit reached. Upgrade to Premium for unlimited conversations.' });
+        }
       }
 
       let contextStr = `\n\n[USER PROFILE INFORMATION]\n`;

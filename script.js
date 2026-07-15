@@ -1,5 +1,9 @@
 // Two-Way Mobile Application JavaScript SPA Logic - V2 Upgrade
 
+// Monetization is intentionally disabled for now. Keep subscription fields and plan UI code
+// in place so paid tiers can be re-enabled later without rebuilding the app structure.
+const MONETIZATION_ENABLED = false;
+
 // ==========================================
 // 1. APP STATE MANAGEMENT
 // ==========================================
@@ -888,7 +892,7 @@ Router.register('#coach', () => {
     ];
 
     function showConfigUI() {
-        const isFree = AppState.currentUser?.subscription === 'free';
+        const isFree = MONETIZATION_ENABLED && AppState.currentUser?.subscription === 'free';
 
         view.innerHTML = `
             <div class="px-container-padding py-6 space-y-6 flex flex-col justify-center min-h-full">
@@ -1814,17 +1818,17 @@ Router.register('#profile', () => {
                 <p class="font-body-md text-[12px] text-on-surface-variant leading-none">${user.email}</p>
                 <div class="pt-1 flex items-center gap-1.5">
                     <span class="px-2 py-0.5 rounded-full text-[9px] bg-secondary-container text-on-secondary-container font-semibold tracking-wider font-label-md uppercase">${user.role}</span>
-                    <span class="px-2 py-0.5 rounded-full text-[9px] bg-primary text-on-primary font-semibold tracking-wider font-label-md uppercase">${user.subscription}</span>
+                    ${MONETIZATION_ENABLED ? `<span class="px-2 py-0.5 rounded-full text-[9px] bg-primary text-on-primary font-semibold tracking-wider font-label-md uppercase">${user.subscription}</span>` : `<span class="px-2 py-0.5 rounded-full text-[9px] bg-tertiary-container text-on-tertiary-container font-semibold tracking-wider font-label-md uppercase">all access</span>`}
                 </div>
             </div>
         </div>
 
         <!-- Account Options -->
         <div class="bg-surface-container-lowest dark:bg-[#1e2020] rounded-3xl custom-shadow overflow-hidden border border-[#eeeeee]/50 dark:border-white/5">
-            <button onclick="window.location.hash='#premium'" class="w-full flex items-center justify-between p-4 border-b border-[#eeeeee]/50 dark:border-white/5 hover:bg-surface-container/20 transition-all text-left">
+            <button onclick="window.location.hash='#feature-access'" class="w-full flex items-center justify-between p-4 border-b border-[#eeeeee]/50 dark:border-white/5 hover:bg-surface-container/20 transition-all text-left">
                 <div class="flex items-center gap-3">
-                    <span class="material-symbols-outlined text-[#fbc02d]">workspace_premium</span>
-                    <span class="font-label-md text-[13px] text-on-surface font-medium">Manage Subscription</span>
+                    <span class="material-symbols-outlined text-tertiary">lock_open</span>
+                    <span class="font-label-md text-[13px] text-on-surface font-medium">Feature Access</span>
                 </div>
                 <span class="material-symbols-outlined text-outline text-[18px]">chevron_right</span>
             </button>
@@ -1969,7 +1973,7 @@ Router.register('#theme-builder', () => {
     const view = document.createElement('div');
     view.className = 'fade-in-up px-container-padding py-6 space-y-6 relative z-10';
 
-    const isFree = AppState.currentUser?.subscription === 'free';
+    const isFree = MONETIZATION_ENABLED && AppState.currentUser?.subscription === 'free';
 
     view.innerHTML = `
         <div class="flex items-center gap-2.5">
@@ -2006,8 +2010,7 @@ Router.register('#theme-builder', () => {
 
         ${isFree ? `
             <div class="bg-error-container text-on-error-container p-4 rounded-3xl border border-error/20 text-center space-y-2">
-                <p class="font-body-md text-[12px]">The Custom Theme Builder requires a Premium or Gold subscription level.</p>
-                <button onclick="window.location.hash='#premium'" class="h-9 px-4 rounded-full bg-error text-white font-label-md text-[11px] active:scale-95 transition-transform">Upgrade Now</button>
+                <p class="font-body-md text-[12px]">Custom themes are currently unlocked while monetization is disabled.</p>
             </div>
         ` : ''}
     `;
@@ -2039,12 +2042,32 @@ Router.register('#theme-builder', () => {
     return view;
 });
 
-// Premium Page
-Router.register('#premium', () => {
+// Feature Access / plan management page. Plan selection stays dormant until monetization is enabled.
+function renderFeatureAccessPage() {
     const view = document.createElement('div');
     view.className = 'fade-in-up px-container-padding py-6 space-y-6 relative z-10';
 
     const currentSub = AppState.currentUser?.subscription || 'free';
+
+    if (!MONETIZATION_ENABLED) {
+        view.innerHTML = `
+            <div class="flex items-center gap-2.5">
+                <button onclick="window.location.hash='#profile'" class="w-8 h-8 rounded-full flex items-center justify-center hover:bg-surface-container active:scale-95 transition-all">
+                    <span class="material-symbols-outlined">arrow_back</span>
+                </button>
+                <h2 class="font-headline-lg-mobile text-headline-lg-mobile text-on-surface font-semibold">Feature Access</h2>
+            </div>
+
+            <div class="bg-surface-container-lowest dark:bg-[#1e2020] p-5 rounded-3xl custom-shadow border border-[#eeeeee]/50 dark:border-white/5 space-y-3">
+                <div class="w-12 h-12 rounded-full bg-tertiary-container text-on-tertiary-container flex items-center justify-center">
+                    <span class="material-symbols-outlined">lock_open</span>
+                </div>
+                <h3 class="font-headline-md text-[18px] font-semibold text-on-surface">All features are unlocked</h3>
+                <p class="font-body-md text-[13px] text-on-surface-variant leading-relaxed">Subscriptions and paid tiers are disabled for now. Every account can use all coach personalities, AI tools, custom themes, history, and family connections.</p>
+            </div>
+        `;
+        return view;
+    }
 
     view.innerHTML = `
         <div class="flex items-center gap-2.5">
@@ -2105,7 +2128,10 @@ Router.register('#premium', () => {
     });
 
     return view;
-});
+}
+
+Router.register('#feature-access', renderFeatureAccessPage);
+Router.register('#premium', renderFeatureAccessPage);
 
 // Learn Screen
 Router.register('#learn', () => {
