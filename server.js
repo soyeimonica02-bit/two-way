@@ -55,6 +55,42 @@ function generateUniqueId() {
   return result;
 }
 
+
+function normalizeEmail(email) {
+  return String(email || '').trim().toLowerCase();
+}
+
+function getSafeUser(user) {
+  return {
+    name: user.name,
+    email: user.email,
+    role: user.role,
+    id: user.id,
+    subscription: user.subscription || 'free',
+    coachSettings: user.coachSettings || { name: 'Coach Serene', personality: 'Gentle Coach' },
+    parentProfile: user.parentProfile || null,
+    themes: user.themes || { current: 'light', custom: [] }
+  };
+}
+
+function makeDemoAiReply(contents, systemInstruction = '') {
+  const last = [...contents].reverse().find(item => item?.parts?.[0]?.text)?.parts?.[0]?.text || '';
+  const lowerSystem = systemInstruction.toLowerCase();
+  if (lowerSystem.includes('emotion translator')) {
+    return `I feel upset about this, and I want to explain it calmly. ${last ? `What I am trying to say is: ${last}` : 'I would like us to talk about what happened.'} Can we work together on a fair solution?`;
+  }
+  if (lowerSystem.includes('communication analyzer') || lowerSystem.includes('analyze this conversation')) {
+    return 'Strengths:\n- You are trying to reflect before responding.\n\nSuggestions:\n- Use one clear “I feel” statement.\n- Ask for one specific next step.\n- Avoid blame words like “always” or “never.”\n\nOverall score: 7/10.';
+  }
+  if (lowerSystem.includes('parenting coach') || lowerSystem.includes('analyze what')) {
+    return 'Possible subtext they may hear:\n- You want to be understood, but the wording may sound tense.\n\nA safer version:\n“I want to explain how this feels to me. Can we talk when we both have a few minutes?”';
+  }
+  if (lowerSystem.includes('mock') || lowerSystem.includes('simulating')) {
+    return 'I hear you. I’m still concerned, but I’m willing to listen if you can explain what you need calmly and what compromise you’re proposing.';
+  }
+  return 'I hear you. Try saying it this way: “I feel overwhelmed, and I want us to understand each other better. Can we talk about one solution that works for both of us?”';
+}
+
 // Helper: Session Auth Guard
 function getEmailFromToken(req) {
   const authHeader = req.headers['authorization'];
@@ -115,7 +151,9 @@ const server = http.createServer(async (req, res) => {
   
   // 1. SIGNUP
   if (req.url === '/api/auth/signup' && req.method === 'POST') {
-    const { email, password, role, age, name } = await parseBody();
+    const signupBody = await parseBody();
+    const { password, role, age, name } = signupBody;
+    const email = normalizeEmail(signupBody.email);
     if (!email || !password || !role || !age || !name) {
       return jsonResponse(400, { error: 'Missing registration details.' });
     }
@@ -145,7 +183,9 @@ const server = http.createServer(async (req, res) => {
 
   // 2. VERIFY CODE
   if (req.url === '/api/auth/verify' && req.method === 'POST') {
-    const { email, code } = await parseBody();
+    const verifyBody = await parseBody();
+    const email = normalizeEmail(verifyBody.email);
+    const { code } = verifyBody;
     const db = readDb();
     const entry = db.verificationCodes[email];
 
@@ -183,12 +223,13 @@ const server = http.createServer(async (req, res) => {
     delete db.verificationCodes[email];
     writeDb(db);
 
-    return jsonResponse(200, { message: 'Account verified successfully.', token, user: { name: newUser.name, email: newUser.email, role: newUser.role, id: newUser.id, subscription: newUser.subscription, coachSettings: newUser.coachSettings } });
+    return jsonResponse(200, { message: 'Account verified successfully.', token, user: getSafeUser(newUser) });
   }
 
   // 3. RESEND CODE
   if (req.url === '/api/auth/resend' && req.method === 'POST') {
-    const { email } = await parseBody();
+    const resendBody = await parseBody();
+    const email = normalizeEmail(resendBody.email);
     const db = readDb();
     const entry = db.verificationCodes[email];
 
@@ -207,7 +248,9 @@ const server = http.createServer(async (req, res) => {
 
   // 4. LOGIN
   if (req.url === '/api/auth/login' && req.method === 'POST') {
-    const { email, password } = await parseBody();
+    const loginBody = await parseBody();
+    const email = normalizeEmail(loginBody.email);
+    const { password } = loginBody;
     const db = readDb();
     const user = db.users[email];
 
@@ -221,22 +264,14 @@ const server = http.createServer(async (req, res) => {
 
     return jsonResponse(200, {
       token,
-      user: {
-        name: user.name,
-        email: user.email,
-        role: user.role,
-        id: user.id,
-        subscription: user.subscription,
-        coachSettings: user.coachSettings,
-        parentProfile: user.parentProfile,
-        themes: user.themes
-      }
+      user: getSafeUser(user)
     });
   }
 
   // 5. FORGOT PASSWORD
   if (req.url === '/api/auth/forgot-password' && req.method === 'POST') {
-    const { email } = await parseBody();
+    const forgotBody = await parseBody();
+    const email = normalizeEmail(forgotBody.email);
     const db = readDb();
     if (!db.users[email]) {
       return jsonResponse(400, { error: 'Email not found.' });
@@ -256,7 +291,9 @@ const server = http.createServer(async (req, res) => {
 
   // 6. RESET PASSWORD
   if (req.url === '/api/auth/reset-password' && req.method === 'POST') {
-    const { email, code, newPassword } = await parseBody();
+    const resetBody = await parseBody();
+    const email = normalizeEmail(resetBody.email);
+    const { code, newPassword } = resetBody;
     const db = readDb();
     const entry = db.verificationCodes[email];
 
@@ -278,7 +315,7 @@ const server = http.createServer(async (req, res) => {
 
     const db = readDb();
     const user = db.users[email];
-    return jsonResponse(200, { user });
+    return jsonResponse(200, { user: getSafeUser(user) });
   }
 
   // 8. UPDATE PROFILE
@@ -294,11 +331,17 @@ const server = http.createServer(async (req, res) => {
       return jsonResponse(400, { error: 'Role cannot be changed. Contact support to modify your account role.' });
     }
 
-    // Merge changes
-    db.users[email] = { ...db.users[email], ...updates };
+    // Merge allowed profile changes only; keep auth identifiers immutable.
+    const allowedKeys = ['name', 'age', 'subscription', 'coachSettings', 'parentProfile', 'themes', 'twoFactorEnabled'];
+    const safeUpdates = {};
+    allowedKeys.forEach(key => {
+      if (Object.prototype.hasOwnProperty.call(updates, key)) safeUpdates[key] = updates[key];
+    });
+
+    db.users[email] = { ...db.users[email], ...safeUpdates };
     writeDb(db);
 
-    return jsonResponse(200, { message: 'Profile updated successfully.', user: db.users[email] });
+    return jsonResponse(200, { message: 'Profile updated successfully.', user: getSafeUser(db.users[email]) });
   }
 
   // 9. SEND CONNECTION REQUEST
@@ -511,7 +554,7 @@ const server = http.createServer(async (req, res) => {
 
     try {
       if (!GEMINI_API_KEY) {
-        return jsonResponse(500, { error: 'Gemini API key is not configured on the server.' });
+        return jsonResponse(200, { reply: makeDemoAiReply(contents, fullSystemInstruction), demo: true });
       }
 
       const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${GEMINI_API_KEY}`;

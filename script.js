@@ -323,6 +323,15 @@ async function apiCall(endpoint, method = 'GET', body = null) {
     }
 }
 
+
+async function callGemini(contents, systemInstruction = '') {
+    const data = await apiCall('/api/ai', 'POST', { contents, systemInstruction });
+    if (!data.reply) {
+        throw new Error('AI returned an empty response.');
+    }
+    return data.reply;
+}
+
 // ==========================================
 // 5. SPA ROUTER
 // ==========================================
@@ -458,7 +467,7 @@ Router.register('#welcome', () => {
 });
 
 // Sign Up
-let signupEmailTemp = ''; // cache email for verification flow
+let signupEmailTemp = localStorage.getItem('tw_pending_signup_email') || ''; // cache email for verification flow
 Router.register('#signup', () => {
     const view = document.createElement('div');
     view.className = 'fade-in-up flex flex-col justify-center min-h-full px-container-padding py-10 relative z-10';
@@ -541,6 +550,7 @@ Router.register('#signup', () => {
         try {
             const res = await apiCall('/api/auth/signup', 'POST', { name, email, role: selectedRole, age, password });
             signupEmailTemp = email;
+            localStorage.setItem('tw_pending_signup_email', email);
             // Simulated email box code reveal in V2:
             showModal('Simulated Email Verification', `
                 <p>We've simulated sending a 6-digit code to <strong>${email}</strong>.</p>
@@ -592,6 +602,7 @@ Router.register('#verify-code', () => {
         try {
             const res = await apiCall('/api/auth/verify', 'POST', { email: signupEmailTemp, code });
             AppState.saveSession(res.token, res.user);
+            localStorage.removeItem('tw_pending_signup_email');
             showToast('Account activated successfully!', 'verified');
             window.location.hash = '#home';
         } catch {}
@@ -661,7 +672,7 @@ Router.register('#login', () => {
 });
 
 // Forgot Password
-let forgotEmailTemp = '';
+let forgotEmailTemp = localStorage.getItem('tw_pending_reset_email') || '';
 Router.register('#forgot', () => {
     const view = document.createElement('div');
     view.className = 'fade-in-up flex flex-col justify-center min-h-full px-container-padding py-10 relative z-10';
@@ -694,6 +705,7 @@ Router.register('#forgot', () => {
         try {
             const res = await apiCall('/api/auth/forgot-password', 'POST', { email });
             forgotEmailTemp = email;
+            localStorage.setItem('tw_pending_reset_email', email);
             showModal('Forgot Password Code', `
                 <p>We've simulated sending a recovery reset code to <strong>${email}</strong>.</p>
                 <div class="p-3 bg-gray-100 rounded text-center font-bold text-2xl tracking-widest text-primary my-2">${res.code}</div>
@@ -729,6 +741,7 @@ Router.register('#reset-password', () => {
         const newPassword = view.querySelector('#reset-password-input').value;
         try {
             await apiCall('/api/auth/reset-password', 'POST', { email: forgotEmailTemp, code, newPassword });
+            localStorage.removeItem('tw_pending_reset_email');
             showToast('Password updated. Log in again.', 'lock');
             window.location.hash = '#login';
         } catch {}
@@ -1228,45 +1241,64 @@ Router.register('#translator', () => {
     const micIcon = view.querySelector('#mic-icon-symbol');
 
     let isRecording = false;
-    let recordingTimeout = null;
+    let recognition = null;
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 
-    // Speech to text simulation
-    const speechPhrases = [
-        "Why do I always have to wash the dishes, you never ask my sister to do anything and it is totally unfair!",
-        "Stop complaining about my mobile screen time, you are always on your laptop all evening anyway.",
-        "I don't want to talk about my test scores right now. You only care about grades, not how much stress I have.",
-        "Can I please go to the sleepover tonight? Everyone else is going and you guys are way too strict with me!"
-    ];
+    function setRecordingUi(active) {
+        isRecording = active;
+        micBtn.classList.toggle('recording-pulse', active);
+        micBtn.classList.toggle('bg-error-container', active);
+        micBtn.classList.toggle('text-error', active);
+        micIcon.textContent = active ? 'stop' : 'mic';
+        micStatus.classList.toggle('hidden', !active);
+    }
+
+    if (SpeechRecognition) {
+        recognition = new SpeechRecognition();
+        recognition.lang = AppState.settings.language || 'en-US';
+        recognition.interimResults = true;
+        recognition.continuous = false;
+
+        recognition.onresult = (event) => {
+            const transcript = Array.from(event.results)
+                .map(result => result[0]?.transcript || '')
+                .join(' ')
+                .trim();
+            if (transcript) input.value = transcript;
+        };
+
+        recognition.onerror = (event) => {
+            setRecordingUi(false);
+            showToast(`Speech recognition failed: ${event.error}`, 'mic_off');
+        };
+
+        recognition.onend = () => {
+            const hadText = input.value.trim().length > 0;
+            setRecordingUi(false);
+            if (hadText) showToast('Speech processed successfully', 'mic');
+        };
+    } else {
+        micBtn.title = 'Speech recognition is not supported by this browser';
+    }
 
     micBtn.onclick = () => {
-        if (!isRecording) {
-            // Start recording
-            isRecording = true;
-            micBtn.classList.add('recording-pulse', 'bg-error-container', 'text-error');
-            micIcon.textContent = 'stop';
-            micStatus.classList.remove('hidden');
+        if (!recognition) {
+            showToast('Speech recognition requires Chrome, Edge, or Safari with microphone permission.', 'mic_off');
+            return;
+        }
 
-            // Simulate speech text typing in after 4 seconds
-            recordingTimeout = setTimeout(() => {
-                finishRecording();
-            }, 4500);
+        if (!isRecording) {
+            try {
+                setRecordingUi(true);
+                recognition.start();
+            } catch (err) {
+                setRecordingUi(false);
+                showToast('Could not start speech recognition. Try again.', 'mic_off');
+            }
         } else {
-            finishRecording();
+            recognition.stop();
         }
     };
-
-    function finishRecording() {
-        if (recordingTimeout) clearTimeout(recordingTimeout);
-        isRecording = false;
-        micBtn.classList.remove('recording-pulse', 'bg-error-container', 'text-error');
-        micIcon.textContent = 'mic';
-        micStatus.classList.add('hidden');
-
-        // Select a random simulated phrase to insert in text area
-        const phrase = speechPhrases[Math.floor(Math.random() * speechPhrases.length)];
-        input.value = phrase;
-        showToast('Speech processed successfully', 'mic');
-    }
 
     async function handleTranslation() {
         const rawText = input.value.trim();
