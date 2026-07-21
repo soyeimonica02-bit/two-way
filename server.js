@@ -3,6 +3,38 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 require('dotenv').config();
+const nodemailer = require('nodemailer');
+
+// ==========================================
+// EMAIL TRANSPORT CONFIGURATION
+// ==========================================
+const transporter = nodemailer.createTransport({
+  host: process.env.SMTP_HOST || 'smtp.ethereal.email',
+  port: parseInt(process.env.SMTP_PORT) || 587,
+  secure: process.env.SMTP_SECURE === 'true',
+  auth: {
+    user: process.env.SMTP_USER,
+    pass: process.env.SMTP_PASS
+  }
+});
+
+async function sendEmail(to, subject, html) {
+  try {
+    if (!process.env.SMTP_USER) {
+      console.log(`\n--- [SIMULATED EMAIL to ${to}] --- \nSubject: ${subject}\nBody: ${html}\n----------------------------------\n`);
+      return;
+    }
+    await transporter.sendMail({
+      from: `"Two-Way Support" <${process.env.SMTP_USER || 'no-reply@two-way.app'}>`,
+      to,
+      subject,
+      html
+    });
+    console.log(`Email sent successfully to ${to}`);
+  } catch (error) {
+    console.error(`Failed to send email to ${to}:`, error);
+  }
+}
 
 const port = process.env.PORT || 3000;
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
@@ -115,11 +147,11 @@ const server = http.createServer(async (req, res) => {
   
   // 1. SIGNUP
   if (req.url === '/api/auth/signup' && req.method === 'POST') {
-    const { email, password, role, age, name } = await parseBody();
-    if (!email || !password || !role || !age || !name) {
+    const { email, password, role, age, name, username, birthday, gender } = await parseBody();
+    if (!email || !password || !role || !name) {
       return jsonResponse(400, { error: 'Missing registration details.' });
     }
-    if (parseInt(age) < 13) {
+    if (role === 'teen' && (!age || parseInt(age) < 13)) {
       return jsonResponse(400, { error: 'Minimum age requirement is 13 years.' });
     }
 
@@ -134,13 +166,16 @@ const server = http.createServer(async (req, res) => {
       code,
       type: 'signup',
       expires: Date.now() + 10 * 60 * 1000, // 10 mins
-      tempUser: { name, email, password, role, age: parseInt(age) }
+      tempUser: { name, username, email, password, role, age: role === 'teen' ? parseInt(age) : null, birthday, gender }
     };
     writeDb(db);
     
-    // In production we would email the code. We return it in response for simulation/demo.
-    console.log(`[SIMULATED EMAIL] Verification code for ${email} is: ${code}`);
-    return jsonResponse(200, { message: 'Verification code sent.', code }); // Return code for easy testing
+    await sendEmail(
+      email,
+      'Welcome to Two-Way! Verify your email',
+      `<h1>Welcome to Two-Way!</h1><p>Your verification code is: <strong style="font-size: 24px;">${code}</strong></p><p>This code will expire in 10 minutes.</p>`
+    );
+    return jsonResponse(200, { message: 'Verification code sent.' });
   }
 
   // 2. VERIFY CODE
@@ -160,15 +195,18 @@ const server = http.createServer(async (req, res) => {
 
     const newUser = {
       name: temp.name,
+      username: temp.username || temp.name.split(' ')[0],
       email: temp.email,
       password: temp.password, // Simulation: simple password comparison
       role: temp.role,
       age: temp.age,
+      birthday: temp.birthday,
+      gender: temp.gender,
       id: uniqueId,
       twoFactorEnabled: false,
       subscription: 'free', // default subscription
       coachSettings: {
-        name: 'Coach Serene',
+        name: 'Nova', // Default AI
         personality: 'Gentle Coach'
       },
       parentProfile: null,
@@ -201,8 +239,12 @@ const server = http.createServer(async (req, res) => {
     entry.expires = Date.now() + 10 * 60 * 1000;
     writeDb(db);
 
-    console.log(`[SIMULATED EMAIL] Resent Verification code for ${email} is: ${code}`);
-    return jsonResponse(200, { message: 'Verification code resent.', code });
+    await sendEmail(
+      email,
+      'Two-Way: Your new verification code',
+      `<h1>Two-Way Verification</h1><p>Your new verification code is: <strong style="font-size: 24px;">${code}</strong></p><p>This code will expire in 10 minutes.</p>`
+    );
+    return jsonResponse(200, { message: 'Verification code resent.' });
   }
 
   // 4. LOGIN
@@ -250,8 +292,12 @@ const server = http.createServer(async (req, res) => {
     };
     writeDb(db);
 
-    console.log(`[SIMULATED EMAIL] Password Reset code for ${email} is: ${code}`);
-    return jsonResponse(200, { message: 'Reset code sent.', code });
+    await sendEmail(
+      email,
+      'Two-Way: Password Reset',
+      `<h1>Password Reset Request</h1><p>Your password reset code is: <strong style="font-size: 24px;">${code}</strong></p><p>This code will expire in 10 minutes.</p>`
+    );
+    return jsonResponse(200, { message: 'Reset code sent.' });
   }
 
   // 6. RESET PASSWORD

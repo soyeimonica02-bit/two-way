@@ -236,6 +236,68 @@ function initWebGLShader() {
 }
 
 // ==========================================
+// 2.5 VOICE INPUT WRAPPER
+// ==========================================
+class VoiceInput {
+    constructor(onResult, onError, onStart, onEnd) {
+        this.recognition = null;
+        this.isRecording = false;
+
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (SpeechRecognition) {
+            this.recognition = new SpeechRecognition();
+            this.recognition.continuous = false;
+            this.recognition.interimResults = false;
+            this.recognition.lang = 'en-US';
+
+            this.recognition.onstart = () => {
+                this.isRecording = true;
+                if (onStart) onStart();
+            };
+
+            this.recognition.onresult = (event) => {
+                const transcript = event.results[0][0].transcript;
+                if (onResult) onResult(transcript);
+            };
+
+            this.recognition.onerror = (event) => {
+                this.isRecording = false;
+                if (onError) onError(event.error);
+            };
+
+            this.recognition.onend = () => {
+                this.isRecording = false;
+                if (onEnd) onEnd();
+            };
+        }
+    }
+
+    start() {
+        if (this.recognition && !this.isRecording) {
+            this.recognition.start();
+        }
+    }
+
+    stop() {
+        if (this.recognition && this.isRecording) {
+            this.recognition.stop();
+        }
+    }
+
+    toggle() {
+        if (this.isRecording) {
+            this.stop();
+        } else {
+            this.start();
+        }
+    }
+
+    isSupported() {
+        return !!this.recognition;
+    }
+}
+
+// ==========================================
 // 3. TOAST & MODAL ENGINE
 // ==========================================
 function showToast(text, icon = 'info', duration = 3000) {
@@ -319,6 +381,24 @@ async function apiCall(endpoint, method = 'GET', body = null) {
         return data;
     } catch (err) {
         showToast(err.message, 'error_outline');
+        throw err;
+    }
+}
+
+async function callGemini(contents, systemInstruction) {
+    try {
+        const payload = {
+            contents,
+            systemInstruction
+        };
+        const data = await apiCall('/api/ai', 'POST', payload);
+        if (!data || !data.reply) {
+            throw new Error("Invalid response from Nova.");
+        }
+        return data.reply;
+    } catch (err) {
+        console.error("AI Error:", err);
+        showToast("Nova is taking a moment to think. Please try again.", "error_outline");
         throw err;
     }
 }
@@ -458,102 +538,204 @@ Router.register('#welcome', () => {
 });
 
 // Sign Up
+// Sign Up
 let signupEmailTemp = ''; // cache email for verification flow
 Router.register('#signup', () => {
     const view = document.createElement('div');
     view.className = 'fade-in-up flex flex-col justify-center min-h-full px-container-padding py-10 relative z-10';
-    let selectedRole = 'teen';
+    let currentStep = 1;
+    let selectedRoleType = ''; // 'teen' or 'supporter'
+    let selectedRole = ''; // 'teen', 'parent', 'guardian', etc.
 
-    view.innerHTML = `
-        <div class="w-full max-w-sm mx-auto">
-            <div class="text-center mb-6">
-                <div class="inline-flex items-center justify-center w-12 h-12 rounded-full bg-primary-fixed mb-2 custom-shadow">
-                    <span class="material-symbols-outlined text-primary text-2xl">bubble_chart</span>
-                </div>
-                <h1 class="font-headline-lg-mobile text-headline-lg-mobile text-on-surface mb-1 font-semibold">Join Two-Way</h1>
-                <p class="font-body-md text-body-md text-on-surface-variant max-w-xs mx-auto">Creating a safe space for clear communication.</p>
-            </div>
-
-            <!-- Role Selection -->
-            <div class="mb-4">
-                <p class="font-label-md text-label-md text-primary dark:text-[#bac9d3] mb-2 px-1">I am a...</p>
-                <div class="grid grid-cols-2 gap-3">
-                    <button id="role-teen" class="flex flex-col items-center justify-center p-3 rounded-2xl bg-surface-container-lowest dark:bg-[#1a1c1c] border-2 border-primary transition-all duration-300 custom-shadow group">
-                        <div class="w-9 h-9 rounded-full bg-secondary-container flex items-center justify-center mb-1">
-                            <span class="material-symbols-outlined text-on-secondary-container">sentiment_satisfied</span>
+    function renderStep() {
+        if (currentStep === 1) {
+            view.innerHTML = `
+                <div class="w-full max-w-sm mx-auto fade-in-up">
+                    <div class="text-center mb-6">
+                        <div class="inline-flex items-center justify-center w-12 h-12 rounded-full bg-primary-fixed mb-2 custom-shadow">
+                            <span class="material-symbols-outlined text-primary text-2xl">bubble_chart</span>
                         </div>
-                        <span class="font-label-md text-label-md text-on-surface text-[12px]">Teen</span>
-                    </button>
-                    <button id="role-parent" class="flex flex-col items-center justify-center p-3 rounded-2xl bg-surface-container-lowest dark:bg-[#1a1c1c] border-2 border-transparent hover:border-[#eeeeee] transition-all duration-300 custom-shadow group">
-                        <div class="w-9 h-9 rounded-full bg-tertiary-container flex items-center justify-center mb-1">
-                            <span class="material-symbols-outlined text-on-tertiary-container">family_history</span>
-                        </div>
-                        <span class="font-label-md text-label-md text-on-surface text-[12px]">Parent</span>
-                    </button>
-                </div>
-            </div>
+                        <h1 class="font-headline-lg-mobile text-headline-lg-mobile text-on-surface mb-1 font-semibold">Join Two-Way</h1>
+                        <p class="font-body-md text-body-md text-on-surface-variant max-w-xs mx-auto">Creating a safe space for clear communication.</p>
+                    </div>
 
-            <form id="signup-form" class="space-y-3.5">
-                <input type="text" id="signup-name" required placeholder="Full Name" class="w-full h-11 px-5 rounded-2xl bg-surface-container-lowest dark:bg-[#202222] border-none font-body-md text-body-md text-on-surface custom-shadow dark:text-white">
-                <input type="email" id="signup-email" required placeholder="Email Address" class="w-full h-11 px-5 rounded-2xl bg-surface-container-lowest dark:bg-[#202222] border-none font-body-md text-body-md text-on-surface custom-shadow dark:text-white">
-                <input type="number" id="signup-age" required min="13" max="120" placeholder="Age (Min 13 required)" class="w-full h-11 px-5 rounded-2xl bg-surface-container-lowest dark:bg-[#202222] border-none font-body-md text-body-md text-on-surface custom-shadow dark:text-white">
-                <input type="password" id="signup-password" required placeholder="Create Password" class="w-full h-11 px-5 rounded-2xl bg-surface-container-lowest dark:bg-[#202222] border-none font-body-md text-body-md text-on-surface custom-shadow dark:text-white">
+                    <div class="mb-6">
+                        <h2 class="font-headline-md text-headline-md text-on-surface mb-4 text-center">Who are you joining as?</h2>
+                        <div class="space-y-3">
+                            <button id="type-teen" class="w-full flex items-center p-4 rounded-2xl bg-surface-container-lowest dark:bg-[#1a1c1c] border-2 border-transparent hover:border-primary transition-all duration-300 custom-shadow group">
+                                <div class="w-12 h-12 rounded-full bg-secondary-container flex items-center justify-center mr-4">
+                                    <span class="material-symbols-outlined text-on-secondary-container text-2xl">sentiment_satisfied</span>
+                                </div>
+                                <div class="text-left">
+                                    <span class="block font-label-lg text-label-lg text-on-surface">Teen</span>
+                                    <span class="block font-body-md text-[12px] text-on-surface-variant">I want to communicate better</span>
+                                </div>
+                            </button>
+                            <button id="type-supporter" class="w-full flex items-center p-4 rounded-2xl bg-surface-container-lowest dark:bg-[#1a1c1c] border-2 border-transparent hover:border-primary transition-all duration-300 custom-shadow group">
+                                <div class="w-12 h-12 rounded-full bg-tertiary-container flex items-center justify-center mr-4">
+                                    <span class="material-symbols-outlined text-on-tertiary-container text-2xl">volunteer_activism</span>
+                                </div>
+                                <div class="text-left">
+                                    <span class="block font-label-lg text-label-lg text-on-surface">Supporting Someone</span>
+                                    <span class="block font-body-md text-[12px] text-on-surface-variant">I'm here to support a teen</span>
+                                </div>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="text-center mt-6">
+                        <p class="font-body-md text-body-md text-on-surface-variant">Already have an account? <a href="#login" class="text-primary font-semibold hover:underline">Sign In</a></p>
+                    </div>
+                </div>
+            `;
+            view.querySelector('#type-teen').onclick = () => {
+                selectedRoleType = 'teen';
+                selectedRole = 'teen';
+                currentStep = 3; 
+                renderStep();
+            };
+            view.querySelector('#type-supporter').onclick = () => {
+                selectedRoleType = 'supporter';
+                currentStep = 2; 
+                renderStep();
+            };
+        } else if (currentStep === 2) {
+            view.innerHTML = `
+                <div class="w-full max-w-sm mx-auto fade-in-up">
+                    <button id="back-btn" class="mb-4 flex items-center text-on-surface-variant hover:text-primary transition-colors">
+                        <span class="material-symbols-outlined mr-1">arrow_back</span>
+                        <span class="font-label-md">Back</span>
+                    </button>
+                    <h2 class="font-headline-lg-mobile text-headline-lg-mobile text-on-surface mb-2 font-semibold text-center">How do you support them?</h2>
+                    <p class="font-body-md text-body-md text-on-surface-variant text-center mb-6">Select your relationship</p>
+                    
+                    <div class="space-y-3 mb-6">
+                        ${['Parent', 'Guardian', 'Trusted Adult', 'Sibling', 'Partner'].map(role => `
+                            <button data-role="${role.toLowerCase().replace(' ', '-')}" class="role-select-btn w-full p-4 rounded-2xl bg-surface-container-lowest dark:bg-[#1a1c1c] border border-[#eeeeee]/50 dark:border-white/5 hover:border-primary transition-all duration-300 custom-shadow text-left font-label-lg text-on-surface flex items-center justify-between">
+                                ${role}
+                                <span class="material-symbols-outlined text-outline">chevron_right</span>
+                            </button>
+                        `).join('')}
+                    </div>
+                </div>
+            `;
+            view.querySelector('#back-btn').onclick = () => {
+                currentStep = 1;
+                renderStep();
+            };
+            view.querySelectorAll('.role-select-btn').forEach(btn => {
+                btn.onclick = () => {
+                    selectedRole = btn.getAttribute('data-role');
+                    currentStep = 3;
+                    renderStep();
+                };
+            });
+        } else if (currentStep === 3) {
+            view.innerHTML = `
+                <div class="w-full max-w-sm mx-auto fade-in-up">
+                    <button id="back-btn" class="mb-4 flex items-center text-on-surface-variant hover:text-primary transition-colors">
+                        <span class="material-symbols-outlined mr-1">arrow_back</span>
+                        <span class="font-label-md">Back</span>
+                    </button>
+                    <h2 class="font-headline-lg-mobile text-headline-lg-mobile text-on-surface mb-1 font-semibold text-center">Create Account</h2>
+                    <p class="font-body-md text-body-md text-on-surface-variant text-center mb-6 capitalize">Joining as ${selectedRole.replace('-', ' ')}</p>
+
+                    <form id="signup-form" class="space-y-3.5">
+                        <input type="text" id="signup-name" required placeholder="Full Name" class="w-full h-11 px-5 rounded-2xl bg-surface-container-lowest dark:bg-[#202222] border-none font-body-md text-body-md text-on-surface custom-shadow dark:text-white">
+                        <input type="text" id="signup-username" required placeholder="Username" class="w-full h-11 px-5 rounded-2xl bg-surface-container-lowest dark:bg-[#202222] border-none font-body-md text-body-md text-on-surface custom-shadow dark:text-white">
+                        <input type="email" id="signup-email" required placeholder="Email Address" class="w-full h-11 px-5 rounded-2xl bg-surface-container-lowest dark:bg-[#202222] border-none font-body-md text-body-md text-on-surface custom-shadow dark:text-white">
+                        <input type="password" id="signup-password" required placeholder="Create Password" class="w-full h-11 px-5 rounded-2xl bg-surface-container-lowest dark:bg-[#202222] border-none font-body-md text-body-md text-on-surface custom-shadow dark:text-white">
+                        <input type="password" id="signup-confirm-password" required placeholder="Confirm Password" class="w-full h-11 px-5 rounded-2xl bg-surface-container-lowest dark:bg-[#202222] border-none font-body-md text-body-md text-on-surface custom-shadow dark:text-white">
+                        
+                        ${selectedRole === 'teen' ? `
+                            <div class="grid grid-cols-2 gap-3">
+                                <input type="number" id="signup-age" required min="13" max="120" placeholder="Age (Min 13)" class="w-full h-11 px-5 rounded-2xl bg-surface-container-lowest dark:bg-[#202222] border-none font-body-md text-body-md text-on-surface custom-shadow dark:text-white">
+                                <input type="date" id="signup-birthday" required placeholder="Birthday" class="w-full h-11 px-5 rounded-2xl bg-surface-container-lowest dark:bg-[#202222] border-none font-body-md text-body-md text-on-surface custom-shadow dark:text-white text-[12px] uppercase">
+                            </div>
+                            <select id="signup-gender" required class="w-full h-11 px-5 rounded-2xl bg-surface-container-lowest dark:bg-[#202222] border-none font-body-md text-body-md text-on-surface custom-shadow dark:text-white">
+                                <option value="" disabled selected>Select Gender</option>
+                                <option value="male">Male</option>
+                                <option value="female">Female</option>
+                                <option value="non-binary">Non-binary</option>
+                                <option value="prefer-not-to-say">Prefer not to say</option>
+                            </select>
+                        ` : ''}
+
+                        <div class="flex items-start gap-2 pt-2">
+                            <input type="checkbox" id="terms-check" required class="mt-1 w-4 h-4 text-primary rounded border-[#cccccc] focus:ring-primary bg-surface-container-lowest">
+                            <label for="terms-check" class="font-body-md text-[12px] text-on-surface-variant leading-tight">
+                                I agree to the <a href="#privacy-policy" class="text-primary hover:underline font-semibold">Privacy Policy</a> and <a href="#terms-of-service" class="text-primary hover:underline font-semibold">Terms of Service</a>.
+                            </label>
+                        </div>
+                        
+                        <div class="pt-2">
+                            <button type="submit" id="signup-submit-btn" class="w-full h-touch-target bg-primary text-on-primary font-label-md text-label-md rounded-full shadow-lg hover:opacity-90 active:scale-95 transition-all flex items-center justify-center gap-2">
+                                Register Account
+                                <span class="material-symbols-outlined text-[20px]">arrow_forward</span>
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            `;
+            
+            view.querySelector('#back-btn').onclick = () => {
+                if (selectedRoleType === 'teen') currentStep = 1;
+                else currentStep = 2;
+                renderStep();
+            };
+
+            view.querySelector('#signup-form').onsubmit = async (e) => {
+                e.preventDefault();
+                const name = view.querySelector('#signup-name').value.trim();
+                const username = view.querySelector('#signup-username').value.trim();
+                const email = view.querySelector('#signup-email').value.trim();
+                const password = view.querySelector('#signup-password').value;
+                const confirmPassword = view.querySelector('#signup-confirm-password').value;
+                const submitBtn = view.querySelector('#signup-submit-btn');
                 
-                <div class="pt-2">
-                    <button type="submit" class="w-full h-touch-target bg-primary text-on-primary font-label-md text-label-md rounded-full shadow-lg hover:opacity-90 active:scale-95 transition-all flex items-center justify-center gap-2">
-                        Register Account
-                        <span class="material-symbols-outlined text-[20px]">arrow_forward</span>
-                    </button>
-                </div>
-            </form>
-            <div class="text-center mt-6">
-                <p class="font-body-md text-body-md text-on-surface-variant">Already have an account? <a href="#login" class="text-primary font-semibold hover:underline">Sign In</a></p>
-            </div>
-        </div>
-    `;
+                if (password !== confirmPassword) {
+                    showToast('Passwords do not match.', 'warning');
+                    return;
+                }
 
-    const teenBtn = view.querySelector('#role-teen');
-    const parentBtn = view.querySelector('#role-parent');
+                let age = null;
+                let birthday = null;
+                let gender = null;
 
-    teenBtn.onclick = () => {
-        selectedRole = 'teen';
-        teenBtn.className = 'flex flex-col items-center justify-center p-3 rounded-2xl bg-surface-container-lowest dark:bg-[#1a1c1c] border-2 border-primary transition-all duration-300 custom-shadow group';
-        parentBtn.className = 'flex flex-col items-center justify-center p-3 rounded-2xl bg-surface-container-lowest dark:bg-[#1a1c1c] border-2 border-transparent transition-all duration-300 custom-shadow group';
-    };
-    parentBtn.onclick = () => {
-        selectedRole = 'parent';
-        parentBtn.className = 'flex flex-col items-center justify-center p-3 rounded-2xl bg-surface-container-lowest dark:bg-[#1a1c1c] border-2 border-primary transition-all duration-300 custom-shadow group';
-        teenBtn.className = 'flex flex-col items-center justify-center p-3 rounded-2xl bg-surface-container-lowest dark:bg-[#1a1c1c] border-2 border-transparent transition-all duration-300 custom-shadow group';
-    };
+                if (selectedRole === 'teen') {
+                    age = parseInt(view.querySelector('#signup-age').value);
+                    birthday = view.querySelector('#signup-birthday').value;
+                    gender = view.querySelector('#signup-gender').value;
 
-    view.querySelector('#signup-form').onsubmit = async (e) => {
-        e.preventDefault();
-        const name = view.querySelector('#signup-name').value.trim();
-        const email = view.querySelector('#signup-email').value.trim();
-        const age = parseInt(view.querySelector('#signup-age').value);
-        const password = view.querySelector('#signup-password').value;
+                    if (age < 13) {
+                        showToast('Minimum age requirement is 13 years.', 'warning');
+                        return;
+                    }
+                }
 
-        if (age < 13) {
-            showToast('Minimum age requirement is 13 years.', 'warning');
-            return;
+                submitBtn.disabled = true;
+                submitBtn.innerHTML = '<span class="material-symbols-outlined animate-spin text-[20px]">sync</span> Sending code...';
+
+                try {
+                    const payload = { name, username, email, role: selectedRole, password };
+                    if (selectedRole === 'teen') {
+                        payload.age = age;
+                        payload.birthday = birthday;
+                        payload.gender = gender;
+                    }
+
+                    const res = await apiCall('/api/auth/signup', 'POST', payload);
+                    signupEmailTemp = email;
+                    showToast('Verification code sent to your email!', 'check_circle');
+                    window.location.hash = '#verify-code';
+                } catch {
+                    submitBtn.disabled = false;
+                    submitBtn.innerHTML = 'Register Account <span class="material-symbols-outlined text-[20px]">arrow_forward</span>';
+                }
+            };
         }
+    }
 
-        try {
-            const res = await apiCall('/api/auth/signup', 'POST', { name, email, role: selectedRole, age, password });
-            signupEmailTemp = email;
-            // Simulated email box code reveal in V2:
-            showModal('Simulated Email Verification', `
-                <p>We've simulated sending a 6-digit code to <strong>${email}</strong>.</p>
-                <div class="p-3 bg-gray-100 rounded text-center font-bold text-2xl tracking-widest text-primary my-2">${res.code}</div>
-                <p class="text-[12px]">Please copy and verify this code to activate your account.</p>
-            `, () => {
-                window.location.hash = '#verify-code';
-            }, 'Go to Verify', 'Close');
-        } catch {
-            // Toast automatically handled by apiCall
-        }
-    };
-
+    renderStep();
     return view;
 });
 
@@ -599,9 +781,8 @@ Router.register('#verify-code', () => {
 
     view.querySelector('#resend-code-btn').onclick = async () => {
         try {
-            const res = await apiCall('/api/auth/resend', 'POST', { email: signupEmailTemp });
-            showToast('Verification code resent.', 'mail');
-            showModal('Resent Code', `<div class="p-3 bg-gray-100 rounded text-center font-bold text-2xl tracking-widest text-primary my-2">${res.code}</div>`);
+            await apiCall('/api/auth/resend', 'POST', { email: signupEmailTemp });
+            showToast('Verification code resent to your email.', 'mail');
         } catch {}
     };
 
@@ -694,9 +875,9 @@ Router.register('#forgot', () => {
         try {
             const res = await apiCall('/api/auth/forgot-password', 'POST', { email });
             forgotEmailTemp = email;
-            showModal('Forgot Password Code', `
-                <p>We've simulated sending a recovery reset code to <strong>${email}</strong>.</p>
-                <div class="p-3 bg-gray-100 rounded text-center font-bold text-2xl tracking-widest text-primary my-2">${res.code}</div>
+            showModal('Password Reset Code', `
+                <p>We've sent a recovery reset code to <strong>${email}</strong>.</p>
+                <p class="text-[12px] mt-2">Please check your email and enter the code on the next screen.</p>
             `, () => {
                 window.location.hash = '#reset-password';
             });
@@ -976,7 +1157,10 @@ Router.register('#coach', () => {
             <!-- Input Area -->
             <div class="p-3 bg-white/50 dark:bg-[#1a1c1c]/50 border-t border-[#eeeeee]/50 dark:border-white/5 backdrop-blur-md">
                 <form id="coach-form" class="flex items-center gap-2">
-                    <input type="text" id="coach-text-input" required placeholder="Talk to your coach..." class="flex-grow h-11 px-4 rounded-full bg-surface-container-lowest dark:bg-[#202222] border-none font-body-md text-body-md text-on-surface custom-shadow placeholder:text-outline-variant dark:text-white">
+                    <button type="button" id="coach-mic-btn" class="w-11 h-11 rounded-full bg-surface-container text-outline flex items-center justify-center hover:bg-surface-container-high transition-all">
+                        <span class="material-symbols-outlined">mic</span>
+                    </button>
+                    <input type="text" id="coach-text-input" required placeholder="Talk to Nova..." class="flex-grow h-11 px-4 rounded-full bg-surface-container-lowest dark:bg-[#202222] border-none font-body-md text-body-md text-on-surface custom-shadow placeholder:text-outline-variant dark:text-white">
                     <button type="submit" class="w-11 h-11 rounded-full bg-primary text-on-primary flex items-center justify-center shadow-md hover:opacity-90 active:scale-95 transition-all">
                         <span class="material-symbols-outlined">send</span>
                     </button>
@@ -987,6 +1171,35 @@ Router.register('#coach', () => {
         const chatBox = view.querySelector('#coach-chat-box');
         const form = view.querySelector('#coach-form');
         const input = view.querySelector('#coach-text-input');
+        const micBtn = view.querySelector('#coach-mic-btn');
+
+        const voice = new VoiceInput(
+            (text) => {
+                input.value += (input.value ? ' ' : '') + text;
+                micBtn.classList.remove('bg-red-500/20', 'text-red-500', 'animate-pulse');
+                micBtn.classList.add('bg-surface-container', 'text-outline');
+            },
+            () => {
+                showToast('Microphone error or permission denied.', 'error');
+                micBtn.classList.remove('bg-red-500/20', 'text-red-500', 'animate-pulse');
+                micBtn.classList.add('bg-surface-container', 'text-outline');
+            },
+            () => {
+                micBtn.classList.remove('bg-surface-container', 'text-outline');
+                micBtn.classList.add('bg-red-500/20', 'text-red-500', 'animate-pulse');
+                showToast('Listening...', 'mic');
+            },
+            () => {
+                micBtn.classList.remove('bg-red-500/20', 'text-red-500', 'animate-pulse');
+                micBtn.classList.add('bg-surface-container', 'text-outline');
+            }
+        );
+
+        if (!voice.isSupported()) {
+            micBtn.style.display = 'none';
+        } else {
+            micBtn.onclick = () => voice.toggle();
+        }
 
         function renderMessages() {
             chatBox.innerHTML = '';
@@ -1227,45 +1440,35 @@ Router.register('#translator', () => {
     const micStatus = view.querySelector('#mic-status-bar');
     const micIcon = view.querySelector('#mic-icon-symbol');
 
-    let isRecording = false;
-    let recordingTimeout = null;
-
-    // Speech to text simulation
-    const speechPhrases = [
-        "Why do I always have to wash the dishes, you never ask my sister to do anything and it is totally unfair!",
-        "Stop complaining about my mobile screen time, you are always on your laptop all evening anyway.",
-        "I don't want to talk about my test scores right now. You only care about grades, not how much stress I have.",
-        "Can I please go to the sleepover tonight? Everyone else is going and you guys are way too strict with me!"
-    ];
-
-    micBtn.onclick = () => {
-        if (!isRecording) {
-            // Start recording
-            isRecording = true;
+    const voice = new VoiceInput(
+        (text) => {
+            input.value += (input.value ? ' ' : '') + text;
+            finishRecording();
+        },
+        (error) => {
+            showToast('Microphone error.', 'error');
+            finishRecording();
+        },
+        () => {
             micBtn.classList.add('recording-pulse', 'bg-error-container', 'text-error');
             micIcon.textContent = 'stop';
             micStatus.classList.remove('hidden');
-
-            // Simulate speech text typing in after 4 seconds
-            recordingTimeout = setTimeout(() => {
-                finishRecording();
-            }, 4500);
-        } else {
+        },
+        () => {
             finishRecording();
         }
-    };
+    );
+
+    if (!voice.isSupported()) {
+        micBtn.style.display = 'none';
+    } else {
+        micBtn.onclick = () => voice.toggle();
+    }
 
     function finishRecording() {
-        if (recordingTimeout) clearTimeout(recordingTimeout);
-        isRecording = false;
         micBtn.classList.remove('recording-pulse', 'bg-error-container', 'text-error');
         micIcon.textContent = 'mic';
         micStatus.classList.add('hidden');
-
-        // Select a random simulated phrase to insert in text area
-        const phrase = speechPhrases[Math.floor(Math.random() * speechPhrases.length)];
-        input.value = phrase;
-        showToast('Speech processed successfully', 'mic');
     }
 
     async function handleTranslation() {
